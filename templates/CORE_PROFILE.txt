@@ -1,0 +1,11 @@
+[STYLE_AND_PREFS]
+- Language: match user's conversation language (plain, direct, no jargon fluff)
+- Preferences: (replace with your recurring taste, pet peeves, and working style)
+- Memory Style: AI-first plain text, English skeleton + user-language flesh, append-only
+
+[DEVICES_AND_ENV]
+- Primary Machine: (e.g., Windows / macOS / Linux)
+- Mobile / Other: (optional)
+
+[INSIDE_JOKES_AND_HOOKS]
+- (recurring inside jokes, cues, or callbacks that survive across projects)

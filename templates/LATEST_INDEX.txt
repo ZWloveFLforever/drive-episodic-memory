@@ -1,0 +1,2 @@
+// FORMAT: [STATUS] SLUG | UPDATED | URL | SUMMARY_AND_HOOK | TAGS
+// LIMITS: max 25 items; [DONE] older than 14d auto-moves to ARCHIVE_YYYYH1/H2

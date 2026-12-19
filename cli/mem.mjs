@@ -1,0 +1,600 @@
+#!/usr/bin/env node
+/**
+ * drive-episodic-memory CLI (v2.0)
+ * Zero-dependency Node.js CLI over `gdocs` and `gdrive` CLIs for cross-AI episodic memory.
+ *
+ * Commands:
+ *   init         Bootstrap Drive folders & 3-layer docs, generate local config.json
+ *   boot         Load CORE_PROFILE (~1KB) + LATEST_INDEX (~1.5KB) in 1 call
+ *   read         Read a single topic memory by doc ID or slug
+ *   search       Search across HOT index + all ARCHIVE_YYYYH1/H2 cold indexes (--deep for Drive full-text)
+ *   save         1-call dedup + append-only plain text + 1-line index update + auto-archive
+ *   profile      Overwrite CORE_PROFILE (enforces <= 30 non-empty lines hard ceiling)
+ *   gc           Run rolling archive maintenance (DONE > 14d or HOT > 25 items)
+ *   render-skill Generate a ready-to-paste Gemini App Skill pre-filled with your real Drive links
+ */
+
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_CONFIG_PATH = path.resolve(__dirname, 'config.json');
+const TEMPLATES_DIR = path.resolve(__dirname, '..', 'templates');
+const IS_WIN = process.platform === 'win32';
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function loadConfig(configPath) {
+  if (!fs.existsSync(configPath)) {
+    throw new Error(`Config not found at ${configPath}. Run "node cli/mem.mjs init" first.`);
+  }
+  return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+}
+
+function saveConfig(configPath, cfg) {
+  fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+}
+
+function quoteWinArg(arg) {
+  if (/^[A-Za-z0-9_.:/\\=-]+$/.test(arg)) return arg;
+  return '"' + arg.replace(/"/g, '\\"') + '"';
+}
+
+function runCli(bin, args, retries = 5) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    let res;
+    if (IS_WIN) {
+      const cmdLine = `chcp 65001>nul & ${bin}.cmd ${args.map(quoteWinArg).join(' ')}`;
+      res = spawnSync(cmdLine, { encoding: 'utf8', shell: true, windowsHide: true });
+    } else {
+      res = spawnSync(bin, args, { encoding: 'utf8', shell: false });
+    }
+    const stdout = res.stdout || '';
+    const stderr = res.stderr || '';
+    const combined = stdout + '\n' + stderr;
+    if (res.status === 0) return stdout;
+    if (/RATE_LIMIT_EXCEEDED|Rate limited|429|quota/i.test(combined) && attempt < retries) {
+      sleepMs(attempt * 4000);
+      continue;
+    }
+    throw new Error(`${bin} ${args.join(' ')} failed (code ${res.status}):\n${combined.trim()}`);
+  }
+  throw new Error(`${bin} exhausted retries`);
+}
+
+function withTempFile(ext, content, fn) {
+  const tmpPath = path.join(os.tmpdir(), `dem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+  fs.writeFileSync(tmpPath, content, 'utf8');
+  try {
+    return fn(tmpPath);
+  } finally {
+    try { fs.unlinkSync(tmpPath); } catch {}
+  }
+}
+
+function sanitizePlainText(text) {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '// ')
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .trim();
+}
+
+function docUrl(docId) {
+  return `https://docs.google.com/document/d/${docId}/edit`;
+}
+
+function folderUrl(folderId) {
+  return `https://drive.google.com/drive/folders/${folderId}`;
+}
+
+function extractDocId(str) {
+  if (!str) return null;
+  const m = str.match(/\/d\/([A-Za-z0-9_-]{20,})/);
+  if (m) return m[1];
+  if (/^[A-Za-z0-9_-]{25,}$/.test(str.trim())) return str.trim();
+  return null;
+}
+
+function cleanTitle(slug) {
+  return slug.trim().replace(/\.(md|txt|docx?)$/i, '').replace(/[\\/:*?"<>|]/g, '_');
+}
+
+function normSlug(s) {
+  return cleanTitle(s)
+    .replace(/^\d{4}_/, '')
+    .replace(/[\s·_.\-—–]+/g, '')
+    .toLowerCase();
+}
+
+function todayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function halfYearKey(isoDate) {
+  const [y, m] = isoDate.split('-');
+  return `${y}${Number(m) <= 6 ? 'H1' : 'H2'}`;
+}
+
+function daysBetween(isoOld, isoNew) {
+  const t1 = Date.parse(isoOld + 'T00:00:00Z');
+  const t2 = Date.parse(isoNew + 'T00:00:00Z');
+  if (Number.isNaN(t1) || Number.isNaN(t2)) return 0;
+  return Math.floor((t2 - t1) / 86400000);
+}
+
+const INDEX_LINE_RE = /^\[(ACTIVE|DONE|ARCHIVED)\]\s+([^|]+?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(https:\/\/docs\.google\.com\/document\/d\/([A-Za-z0-9_-]+)\/[^\s|]*)\s*\|\s*([^|]*?)\s*\|\s*(.*)$/;
+
+function parseIndex(text) {
+  const entries = [];
+  const passthrough = [];
+  for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+    const m = line.match(INDEX_LINE_RE);
+    if (m) {
+      entries.push({
+        status: m[1],
+        slug: m[2].trim(),
+        updated: m[3].trim(),
+        url: m[4].trim(),
+        docId: m[5].trim(),
+        summary: m[6].trim(),
+        tags: m[7].trim(),
+      });
+    } else {
+      passthrough.push(line);
+    }
+  }
+  return { entries, passthrough };
+}
+
+function formatEntry(e) {
+  const summary = e.summary.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+  const tags = e.tags
+    .replace(/\|/g, ',')
+    .split(',')
+    .map((t) => t.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join(',');
+  return `[${e.status}] ${e.slug} | ${e.updated} | ${docUrl(e.docId)} | ${summary} | ${tags}`;
+}
+
+function renderHotIndex(entries, passthrough, cfg) {
+  const header = [
+    '// FORMAT: [STATUS] SLUG | UPDATED | URL | SUMMARY_AND_HOOK | TAGS',
+    `// LIMITS: max ${cfg.maxHotItems} items; [DONE] older than ${cfg.doneArchiveDays}d auto-moves to ARCHIVE_YYYYH1/H2`,
+  ];
+  const sorted = [...entries].sort((a, b) => b.updated.localeCompare(a.updated));
+  return [...header, ...sorted.map(formatEntry), ...passthrough].join('\n') + '\n';
+}
+
+function renderArchiveIndex(halfKey, entries, passthrough) {
+  const header = [
+    `// ARCHIVE ${halfKey} (Cold index - read on demand only)`,
+    '// FORMAT: [ARCHIVED] SLUG | UPDATED | URL | SUMMARY_AND_HOOK | TAGS',
+  ];
+  const sorted = [...entries].sort((a, b) => b.updated.localeCompare(a.updated));
+  return [...header, ...sorted.map((e) => formatEntry({ ...e, status: 'ARCHIVED' })), ...passthrough].join('\n') + '\n';
+}
+
+function extractBodyText(elements) {
+  let out = '';
+  for (const el of elements || []) {
+    if (el.paragraph) {
+      for (const pe of el.paragraph.elements || []) {
+        if (pe.textRun && pe.textRun.content) out += pe.textRun.content;
+      }
+    } else if (el.table) {
+      for (const row of el.table.tableRows || []) {
+        const cells = (row.tableCells || []).map((c) => extractBodyText(c.content).replace(/\s+/g, ' ').trim());
+        out += cells.join(' | ') + '\n';
+      }
+    }
+  }
+  return out;
+}
+
+function readDocText(docId) {
+  const raw = runCli('gdocs', ['readonly', 'dump-body', docId]);
+  const parsed = JSON.parse(raw);
+  return extractBodyText(parsed.content || []);
+}
+
+function writeDocPlain(docId, text) {
+  const clean = sanitizePlainText(text) + '\n';
+  withTempFile('.txt', clean, (tmp) => {
+    runCli('gdocs', ['mutate', 'write', docId, '--file', tmp, '--clear']);
+  });
+}
+
+function appendDocPlain(docId, text) {
+  const clean = '\n' + sanitizePlainText(text) + '\n';
+  const ops = [{ op: 'append', text: clean }];
+  withTempFile('.json', JSON.stringify(ops), (tmp) => {
+    runCli('gdocs', ['mutate', 'batch', docId, '-f', tmp]);
+  });
+}
+
+function parseFolderIdFromOut(out) {
+  const m = out.match(/"id"\s*:\s*"([^"]+)"/) || out.match(/ID:\s*([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error(`Failed to parse folder ID from: ${out}`);
+  return m[1];
+}
+
+function ensureMonthFolder(cfg, configPath, isoDate) {
+  const [y, m] = isoDate.split('-');
+  const key = `${y}.${m}`;
+  if (cfg.monthFolders[key]) return cfg.monthFolders[key];
+  const out = runCli('gdrive', ['mutate', 'mkdir', key, '--parent', cfg.rootFolderId, '--json']);
+  cfg.monthFolders[key] = parseFolderIdFromOut(out);
+  saveConfig(configPath, cfg);
+  return cfg.monthFolders[key];
+}
+
+function ensureArchiveDoc(cfg, configPath, halfKey) {
+  if (cfg.archiveDocs[halfKey]) return cfg.archiveDocs[halfKey];
+  const title = `ARCHIVE_${halfKey}`;
+  const out = runCli('gdocs', ['mutate', 'create', '--title', title, '--folder', cfg.rootFolderId, '--json']);
+  const parsed = JSON.parse(out);
+  cfg.archiveDocs[halfKey] = parsed.id;
+  saveConfig(configPath, cfg);
+  writeDocPlain(parsed.id, renderArchiveIndex(halfKey, [], []));
+  return parsed.id;
+}
+
+function archiveEntries(cfg, configPath, toArchive) {
+  if (toArchive.length === 0) return 0;
+  const byHalf = new Map();
+  for (const e of toArchive) {
+    const hk = halfYearKey(e.updated);
+    if (!byHalf.has(hk)) byHalf.set(hk, []);
+    byHalf.get(hk).push(e);
+  }
+  for (const [hk, list] of byHalf.entries()) {
+    const arcId = ensureArchiveDoc(cfg, configPath, hk);
+    const { entries, passthrough } = parseIndex(readDocText(arcId));
+    const map = new Map(entries.map((e) => [e.docId, e]));
+    for (const item of list) {
+      map.set(item.docId, { ...item, status: 'ARCHIVED' });
+    }
+    writeDocPlain(arcId, renderArchiveIndex(hk, [...map.values()], passthrough));
+  }
+  return toArchive.length;
+}
+
+function applyRollingArchive(cfg, entries, refDate) {
+  const sorted = [...entries].sort((a, b) => b.updated.localeCompare(a.updated));
+  const keep = [];
+  const cold = [];
+  for (const e of sorted) {
+    const expiredDone = e.status === 'DONE' && daysBetween(e.updated, refDate) > cfg.doneArchiveDays;
+    if (expiredDone) cold.push(e);
+    else keep.push(e);
+  }
+  while (keep.length > cfg.maxHotItems) {
+    cold.push(keep.pop());
+  }
+  return { keep, cold };
+}
+
+function parseFlags(argv) {
+  const flags = {};
+  const pos = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      pos.push(a);
+    }
+  }
+  return { flags, pos };
+}
+
+function cmdInit(configPath, flags) {
+  const rootName = flags.name || 'AI_Shared_Memory';
+  const date = todayIso();
+  const monthKey = `${date.slice(0, 4)}.${date.slice(5, 7)}`;
+  const halfKey = halfYearKey(date);
+
+  const rootOut = runCli('gdrive', ['mutate', 'mkdir', rootName, '--json']);
+  const rootFolderId = parseFolderIdFromOut(rootOut);
+  sleepMs(1200);
+
+  const projOut = runCli('gdrive', ['mutate', 'mkdir', 'Projects', '--parent', rootFolderId, '--json']);
+  const projectsFolderId = parseFolderIdFromOut(projOut);
+  sleepMs(1200);
+
+  const monthOut = runCli('gdrive', ['mutate', 'mkdir', monthKey, '--parent', rootFolderId, '--json']);
+  const monthFolderId = parseFolderIdFromOut(monthOut);
+  sleepMs(1200);
+
+  const coreProfileId = JSON.parse(
+    runCli('gdocs', ['mutate', 'create', '--title', 'CORE_PROFILE', '--folder', rootFolderId, '--json'])
+  ).id;
+  const latestIndexId = JSON.parse(
+    runCli('gdocs', ['mutate', 'create', '--title', 'LATEST_INDEX', '--folder', rootFolderId, '--json'])
+  ).id;
+  const archiveId = JSON.parse(
+    runCli('gdocs', ['mutate', 'create', '--title', `ARCHIVE_${halfKey}`, '--folder', rootFolderId, '--json'])
+  ).id;
+
+  const profileStarter = fs.existsSync(path.join(TEMPLATES_DIR, 'CORE_PROFILE.txt'))
+    ? fs.readFileSync(path.join(TEMPLATES_DIR, 'CORE_PROFILE.txt'), 'utf8')
+    : '[STYLE_AND_PREFS]\n- Language: match user conversation language\n\n[DEVICES_AND_ENV]\n- (add your devices/tools)\n\n[INSIDE_JOKES_AND_HOOKS]\n- (add recurring jokes or cues)\n';
+
+  const cfg = {
+    rootFolderName: rootName,
+    rootFolderId,
+    coreProfileId,
+    latestIndexId,
+    projectsFolderId,
+    monthFolders: { [monthKey]: monthFolderId },
+    archiveDocs: { [halfKey]: archiveId },
+    maxHotItems: 25,
+    doneArchiveDays: 14,
+    maxProfileLines: 30,
+  };
+
+  writeDocPlain(coreProfileId, profileStarter);
+  writeDocPlain(latestIndexId, renderHotIndex([], [], cfg));
+  writeDocPlain(archiveId, renderArchiveIndex(halfKey, [], []));
+  saveConfig(configPath, cfg);
+
+  console.log(JSON.stringify({
+    initialized: true,
+    configPath,
+    rootFolderUrl: folderUrl(rootFolderId),
+    coreProfileUrl: docUrl(coreProfileId),
+    latestIndexUrl: docUrl(latestIndexId),
+    archiveDoc: `ARCHIVE_${halfKey}`,
+    archiveUrl: docUrl(archiveId),
+    nextStep: 'Run "node cli/mem.mjs render-skill --lang en" (or --lang zh) to generate your Gemini App Skill.',
+  }, null, 2));
+}
+
+function cmdBoot(cfg) {
+  const profile = readDocText(cfg.coreProfileId).trim();
+  const index = readDocText(cfg.latestIndexId).trim();
+  console.log('=== CORE_PROFILE ===');
+  console.log(profile);
+  console.log('\n=== LATEST_INDEX ===');
+  console.log(index);
+}
+
+function cmdRead(cfg, target) {
+  if (!target) throw new Error('Usage: mem.mjs read <docId_or_slug>');
+  let docId = extractDocId(target);
+  if (!docId) {
+    const want = normSlug(target);
+    const hot = parseIndex(readDocText(cfg.latestIndexId)).entries;
+    const hit = hot.find((e) => normSlug(e.slug) === want || normSlug(e.slug).includes(want));
+    if (hit) {
+      docId = hit.docId;
+    } else {
+      for (const arcId of Object.values(cfg.archiveDocs)) {
+        const arc = parseIndex(readDocText(arcId)).entries;
+        const ahit = arc.find((e) => normSlug(e.slug) === want || normSlug(e.slug).includes(want));
+        if (ahit) { docId = ahit.docId; break; }
+      }
+    }
+  }
+  if (!docId) throw new Error(`No memory found matching "${target}"`);
+  console.log(readDocText(docId).trim());
+}
+
+function cmdSearch(cfg, keyword, deep) {
+  if (!keyword) throw new Error('Usage: mem.mjs search <keyword> [--deep]');
+  const q = keyword.toLowerCase();
+  const hits = [];
+  const hot = parseIndex(readDocText(cfg.latestIndexId)).entries;
+  for (const e of hot) {
+    const hay = `${e.slug} ${e.summary} ${e.tags}`.toLowerCase();
+    if (hay.includes(q)) hits.push({ layer: 'HOT', line: formatEntry(e) });
+  }
+  for (const [hk, arcId] of Object.entries(cfg.archiveDocs)) {
+    const arc = parseIndex(readDocText(arcId)).entries;
+    for (const e of arc) {
+      const hay = `${e.slug} ${e.summary} ${e.tags}`.toLowerCase();
+      if (hay.includes(q)) hits.push({ layer: `ARCHIVE_${hk}`, line: formatEntry(e) });
+    }
+  }
+  if (hits.length === 0) console.log('NO_INDEX_HITS');
+  else for (const h of hits) console.log(`[${h.layer}] ${h.line}`);
+  if (deep) {
+    console.log('\n=== DRIVE_FULLTEXT ===');
+    console.log(runCli('gdrive', ['readonly', 'search', '--content-contains', keyword]).trim());
+  }
+}
+
+function cmdSave(cfg, configPath, flags) {
+  const slug = cleanTitle(flags.slug || '');
+  if (!slug) throw new Error('Missing --slug');
+  const status = (flags.status || 'ACTIVE').toUpperCase();
+  if (!['ACTIVE', 'DONE'].includes(status)) throw new Error('--status must be ACTIVE or DONE');
+  const summary = (flags.summary || '').trim();
+  if (!summary) throw new Error('Missing --summary');
+  const tags = (flags.tags || '').trim();
+  const scope = (flags.scope || 'month').toLowerCase();
+  const date = flags.date || todayIso();
+  const source = flags.source || 'Antigravity';
+
+  let bodyText = '';
+  if (flags.file === '-') bodyText = fs.readFileSync(0, 'utf8');
+  else if (flags.file) bodyText = fs.readFileSync(flags.file, 'utf8');
+  else throw new Error('Missing --file <entry.txt> (or --file - for stdin)');
+
+  const block = `=== ${date} | ${source} ===\n${sanitizePlainText(bodyText)}`;
+
+  const hotParsed = parseIndex(readDocText(cfg.latestIndexId));
+  const want = normSlug(slug);
+  let targetDocId = extractDocId(flags['doc-id']);
+  let matchedSlug = slug;
+  let action = 'appended';
+
+  if (!targetDocId) {
+    const hotHit = hotParsed.entries.find((e) => normSlug(e.slug) === want);
+    if (hotHit) {
+      targetDocId = hotHit.docId;
+      matchedSlug = hotHit.slug;
+    } else {
+      for (const [hk, arcId] of Object.entries(cfg.archiveDocs)) {
+        const arcParsed = parseIndex(readDocText(arcId));
+        const arcHit = arcParsed.entries.find((e) => normSlug(e.slug) === want);
+        if (arcHit) {
+          targetDocId = arcHit.docId;
+          matchedSlug = arcHit.slug;
+          const remaining = arcParsed.entries.filter((e) => e.docId !== arcHit.docId);
+          writeDocPlain(arcId, renderArchiveIndex(hk, remaining, arcParsed.passthrough));
+          break;
+        }
+      }
+    }
+  }
+
+  if (targetDocId) {
+    appendDocPlain(targetDocId, block);
+  } else {
+    action = 'created';
+    const folderId = scope === 'project' ? cfg.projectsFolderId : ensureMonthFolder(cfg, configPath, date);
+    const mmdd = date.slice(5, 7) + date.slice(8, 10);
+    const docTitle = scope === 'project' ? slug : (/^\d{4}_/.test(slug) ? slug : `${mmdd}_${slug}`);
+    const created = JSON.parse(runCli('gdocs', ['mutate', 'create', '--title', docTitle, '--folder', folderId, '--json']));
+    targetDocId = created.id;
+    writeDocPlain(targetDocId, block);
+  }
+
+  const fresh = parseIndex(readDocText(cfg.latestIndexId));
+  const filtered = fresh.entries.filter((e) => e.docId !== targetDocId && normSlug(e.slug) !== normSlug(matchedSlug));
+  filtered.unshift({ status, slug: matchedSlug, updated: date, url: docUrl(targetDocId), docId: targetDocId, summary, tags });
+
+  const { keep, cold } = applyRollingArchive(cfg, filtered, date);
+  const archivedCount = archiveEntries(cfg, configPath, cold);
+  writeDocPlain(cfg.latestIndexId, renderHotIndex(keep, fresh.passthrough, cfg));
+
+  console.log(JSON.stringify({
+    action,
+    slug: matchedSlug,
+    docId: targetDocId,
+    url: docUrl(targetDocId),
+    hotCount: keep.length,
+    archivedCount,
+  }));
+}
+
+function cmdProfile(cfg, flags) {
+  if (!flags.file) throw new Error('Usage: mem.mjs profile --file <profile.txt>');
+  const raw = sanitizePlainText(fs.readFileSync(flags.file, 'utf8'));
+  const nonEmpty = raw.split('\n').filter((l) => l.trim().length > 0);
+  if (nonEmpty.length > cfg.maxProfileLines) {
+    throw new Error(`CORE_PROFILE exceeds hard limit (${nonEmpty.length} > ${cfg.maxProfileLines} lines). Trim older entries first.`);
+  }
+  writeDocPlain(cfg.coreProfileId, raw);
+  console.log(JSON.stringify({ updated: 'CORE_PROFILE', lines: nonEmpty.length, limit: cfg.maxProfileLines }));
+}
+
+function cmdGc(cfg, configPath) {
+  const refDate = todayIso();
+  const fresh = parseIndex(readDocText(cfg.latestIndexId));
+  const { keep, cold } = applyRollingArchive(cfg, fresh.entries, refDate);
+  if (cold.length > 0) {
+    archiveEntries(cfg, configPath, cold);
+    writeDocPlain(cfg.latestIndexId, renderHotIndex(keep, fresh.passthrough, cfg));
+  }
+  console.log(JSON.stringify({ hotCount: keep.length, archivedCount: cold.length }));
+}
+
+function cmdRenderSkill(cfg, flags) {
+  const lang = (flags.lang || 'en').toLowerCase();
+  const templateFile = lang.startsWith('zh') ? 'SKILL.zh-CN.md' : 'SKILL.md';
+  const templatePath = path.join(TEMPLATES_DIR, 'gemini-app', templateFile);
+  if (!fs.existsSync(templatePath)) {
+    throw new Error(`Template not found: ${templatePath}`);
+  }
+  const latestHalf = Object.keys(cfg.archiveDocs || {}).sort().pop() || halfYearKey(todayIso());
+  const latestArchiveId = (cfg.archiveDocs && cfg.archiveDocs[latestHalf]) || '<ARCHIVE_DOC_ID>';
+  const rendered = fs.readFileSync(templatePath, 'utf8')
+    .replaceAll('{{ROOT_FOLDER_NAME}}', cfg.rootFolderName || 'AI_Shared_Memory')
+    .replaceAll('{{ROOT_FOLDER_URL}}', folderUrl(cfg.rootFolderId))
+    .replaceAll('{{CORE_PROFILE_URL}}', docUrl(cfg.coreProfileId))
+    .replaceAll('{{LATEST_INDEX_URL}}', docUrl(cfg.latestIndexId))
+    .replaceAll('{{ARCHIVE_NAME}}', `ARCHIVE_${latestHalf}`)
+    .replaceAll('{{ARCHIVE_URL}}', docUrl(latestArchiveId));
+
+  if (flags.out) {
+    fs.writeFileSync(flags.out, rendered, 'utf8');
+    console.log(JSON.stringify({ rendered: flags.out, lang }));
+  } else {
+    console.log(rendered);
+  }
+}
+
+function printHelp() {
+  console.log(`drive-episodic-memory CLI (v2.0)
+
+Usage:
+  node cli/mem.mjs <command> [options]
+
+Commands:
+  init [--name "AI_Shared_Memory"]               Bootstrap Drive folder & 3-layer docs, save config.json
+  boot                                           Load CORE_PROFILE + LATEST_INDEX in 1 call
+  read <docId_or_slug>                           Read a single topic document
+  search <keyword> [--deep]                      Search HOT + ARCHIVE cold indexes (--deep for Drive full-text)
+  save --slug <name> --summary <text> --file <p> Dedup, append plain text, update 1 index line & auto-archive
+       [--status ACTIVE|DONE] [--scope project|month] [--tags a,b] [--date YYYY-MM-DD] [--source Antigravity]
+  profile --file <profile.txt>                   Update CORE_PROFILE (hard limit: 30 lines)
+  gc                                             Archive DONE > 14d or HOT > 25 items into ARCHIVE_YYYYH1/H2
+  render-skill [--lang en|zh] [--out file.md]    Fill Gemini App Skill template with your real Drive URLs
+
+Global options:
+  --config <path>                                Custom config.json path (default: cli/config.json)`);
+}
+
+try {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    printHelp();
+    process.exit(0);
+  }
+  const { flags, pos } = parseFlags(rest);
+  const configPath = flags.config ? path.resolve(flags.config) : DEFAULT_CONFIG_PATH;
+
+  if (cmd === 'init') {
+    cmdInit(configPath, flags);
+  } else {
+    const cfg = loadConfig(configPath);
+    switch (cmd) {
+      case 'boot': cmdBoot(cfg); break;
+      case 'read': cmdRead(cfg, pos[0]); break;
+      case 'search': cmdSearch(cfg, pos[0], Boolean(flags.deep)); break;
+      case 'save': cmdSave(cfg, configPath, flags); break;
+      case 'profile': cmdProfile(cfg, flags); break;
+      case 'gc': cmdGc(cfg, configPath); break;
+      case 'render-skill': cmdRenderSkill(cfg, flags); break;
+      default:
+        printHelp();
+        process.exit(1);
+    }
+  }
+} catch (err) {
+  console.error('ERROR:', err.message);
+  process.exit(1);
+}

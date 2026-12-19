@@ -1,0 +1,16 @@
+{
+  "rootFolderName": "AI_Shared_Memory",
+  "rootFolderId": "YOUR_ROOT_FOLDER_ID",
+  "coreProfileId": "YOUR_CORE_PROFILE_DOC_ID",
+  "latestIndexId": "YOUR_LATEST_INDEX_DOC_ID",
+  "projectsFolderId": "YOUR_PROJECTS_FOLDER_ID",
+  "monthFolders": {
+    "2026.12": "YOUR_YYYY_MM_FOLDER_ID"
+  },
+  "archiveDocs": {
+    "2026H2": "YOUR_ARCHIVE_YYYYH2_DOC_ID"
+  },
+  "maxHotItems": 25,
+  "doneArchiveDays": 14,
+  "maxProfileLines": 30
+}

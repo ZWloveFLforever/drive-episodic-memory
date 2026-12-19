@@ -1,0 +1,2 @@
+// ARCHIVE YYYYH2 (Cold index - read on demand only)
+// FORMAT: [ARCHIVED] SLUG | UPDATED | URL | SUMMARY_AND_HOOK | TAGS

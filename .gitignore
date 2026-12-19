@@ -1,0 +1,12 @@
+# Personal Google Drive IDs & generated local skills (NEVER commit!)
+cli/config.json
+*.local.json
+*.local.md
+*.local.txt
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

@@ -1,0 +1,53 @@
+---
+name: shared-memory-sync
+description: 跨端情景记忆同步助手（基于 Google Drive，与 Gemini App 等多端共享）。当用户要求回忆、读取、搜索、写入或整理共享记忆，或提及过往跨 AI 协作脉络时触发。
+---
+
+# Shared Memory Sync (v2.0 · 极省额度脚本版)
+
+优先使用本地零依赖脚本 `scripts/mem.mjs` 完成 1 轮读写，不要反复调用零散的 `gdrive`/`gdocs` 命令。所有固定 ID 缓存在 `config.json`。
+
+## 一键命令
+
+```powershell
+# 1. 启动速读：1 条命令拉取 CORE_PROFILE (~1KB) + LATEST_INDEX (~1.5KB)
+node "<SKILL_DIR>\scripts\mem.mjs" boot
+
+# 2. 精准只读单篇主题（支持文档 ID 或短名）
+node "<SKILL_DIR>\scripts\mem.mjs" read "<短名或文档ID>"
+
+# 3. 跨热索引 + 半年冷目录搜关键词（加 --deep 触发 Drive 全文搜）
+node "<SKILL_DIR>\scripts\mem.mjs" search "<关键词>"
+
+# 4. 一键存档（自动查重 + 末尾追加纯文本 + 精准更新 1 行索引 + 自动 14天/25条 冷归档）
+node "<SKILL_DIR>\scripts\mem.mjs" save `
+  --slug "<唯一短名>" `
+  --status ACTIVE `
+  --scope project `
+  --summary "<一句话状态;HOOK:未完悬念>" `
+  --tags "标签1,标签2" `
+  --file "<utf8_entry.txt路径>"
+# --scope: project (跨天大项目 -> Projects/) | month (单日事件 -> YYYY.MM/MMDD_短名)
+# --status: ACTIVE | DONE
+
+# 5. 更新核心默契卡 CORE_PROFILE（硬上限 30 行，原地替换）
+node "<SKILL_DIR>\scripts\mem.mjs" profile --file "<profile.txt>"
+```
+
+## 写入铁律（英文骨架 + 用户母语血肉）
+
+- **零人类排版**：纯文本！严禁 `#` 标题、`**` 加粗、表格和废话过渡句。
+- **语言自适应**：固定英文标签（`WHY`/`STORY`/`PREF`/`HOOK`/`REF`、`[ACTIVE]`/`[DONE]`），**所有内容与回复永远跟随用户当前对话语言**，原汁原味保留用户原话、吐槽和老梗。
+- **70 / 20 / 10 配比**：
+  - **70% `WHY` + `STORY`**：起因、关键来回、代表性原话、翻车与破局转折、收尾状态；
+  - **20% `PREF` + `HOOK`**：新增偏好 `+...`、**推翻旧偏好 `~旧->新`**、未解悬念与暗号；
+  - **10% `REF`**：1～3 行极简路标（大概做法、产物路径、1～2 条坑点），禁止贴大段代码和参数表。
+- **追加块模板（150～300 字，只追加不重写旧历史）**：
+  ```text
+  WHY: ...
+  STORY: ...
+  PREF: +... | ~...
+  HOOK: ...
+  REF: ...
+  ```
+- **省额度提醒**：存记忆前如无需回看旧文，直接调 `save` 即可（脚本内置查重和追加，不必先 `read`）。
