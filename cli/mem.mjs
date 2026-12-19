@@ -360,6 +360,7 @@ function cmdInit(configPath, flags) {
     archiveDocs: { [halfKey]: archiveId },
     maxHotItems: 25,
     doneArchiveDays: 14,
+    staleActiveDays: 30,
     maxProfileLines: 30,
   };
 
@@ -380,6 +381,56 @@ function cmdInit(configPath, flags) {
   }, null, 2));
 }
 
+function findStaleEntries(cfg, indexText, refDate) {
+  const staleDays = cfg.staleActiveDays ?? 30;
+  const { entries } = parseIndex(indexText);
+  const flagged = [];
+  for (const e of entries) {
+    if (e.status !== 'ACTIVE') continue;
+    const idleDays = daysBetween(e.updated, refDate);
+    const ddlMatch = (e.summary || '').match(/DDL:(\d{4}-\d{2}-\d{2})/i);
+    const ddlDate = ddlMatch ? ddlMatch[1] : null;
+    const ddlExpired = Boolean(ddlDate && ddlDate < refDate);
+    if (idleDays >= staleDays || ddlExpired) {
+      flagged.push({ ...e, idleDays, ddlDate, ddlExpired });
+    }
+  }
+  return flagged;
+}
+
+function syncDocFolder(cfg, configPath, docId, slug, date, targetStatus, explicitProjectScope) {
+  const raw = runCli('gdrive', ['readonly', 'info', docId, '--json']);
+  const info = JSON.parse(raw);
+  const parents = Array.isArray(info.parents) ? info.parents : [];
+  const name = info.name || '';
+  if (targetStatus === 'DONE' || targetStatus === 'ARCHIVED') {
+    if (parents.includes(cfg.projectsFolderId)) {
+      const monthKey = `${date.slice(0, 4)}.${date.slice(5, 7)}`;
+      const monthFolderId = ensureMonthFolder(cfg, configPath, date);
+      runCli('gdrive', ['mutate', 'mv', docId, monthFolderId]);
+      let renamedTo = null;
+      const mmdd = date.slice(5, 7) + date.slice(8, 10);
+      const base = cleanTitle(slug);
+      if (!/^\d{4}_/.test(name)) {
+        renamedTo = `${mmdd}_${base}`;
+        runCli('gdrive', ['mutate', 'rename', docId, renamedTo]);
+      }
+      return { movedTo: monthKey, renamedTo };
+    }
+  } else if (targetStatus === 'ACTIVE' && explicitProjectScope) {
+    if (!parents.includes(cfg.projectsFolderId)) {
+      runCli('gdrive', ['mutate', 'mv', docId, cfg.projectsFolderId]);
+      let renamedTo = null;
+      if (/^\d{4}_/.test(name)) {
+        renamedTo = cleanTitle(name.replace(/^\d{4}_/, ''));
+        runCli('gdrive', ['mutate', 'rename', docId, renamedTo]);
+      }
+      return { movedTo: 'Projects', renamedTo };
+    }
+  }
+  return null;
+}
+
 function cmdBoot(cfg) {
   const profile = readDocText(cfg.coreProfileId).trim();
   const index = readDocText(cfg.latestIndexId).trim();
@@ -387,6 +438,14 @@ function cmdBoot(cfg) {
   console.log(profile);
   console.log('\n=== LATEST_INDEX ===');
   console.log(index);
+  const stale = findStaleEntries(cfg, index, todayIso());
+  if (stale.length > 0) {
+    console.log('\n=== STALE_CHECK ===');
+    for (const e of stale) {
+      const extra = e.ddlExpired ? `, DDL:${e.ddlDate} expired` : '';
+      console.log(`[STALE] ${e.slug} (updated ${e.updated}, ${e.idleDays}d idle${extra}) -> ask user if done; run \`mem.mjs close "${e.slug}"\``);
+    }
+  }
 }
 
 function cmdRead(cfg, target) {
@@ -479,13 +538,16 @@ function cmdSave(cfg, configPath, flags) {
     }
   }
 
+  let folderSync = null;
   if (targetDocId) {
     appendDocPlain(targetDocId, block);
+    folderSync = syncDocFolder(cfg, configPath, targetDocId, matchedSlug, date, status, flags.scope === 'project');
   } else {
     action = 'created';
-    const folderId = scope === 'project' ? cfg.projectsFolderId : ensureMonthFolder(cfg, configPath, date);
+    const isMonthLayout = scope !== 'project' || status === 'DONE';
+    const folderId = isMonthLayout ? ensureMonthFolder(cfg, configPath, date) : cfg.projectsFolderId;
     const mmdd = date.slice(5, 7) + date.slice(8, 10);
-    const docTitle = scope === 'project' ? slug : (/^\d{4}_/.test(slug) ? slug : `${mmdd}_${slug}`);
+    const docTitle = isMonthLayout ? (/^\d{4}_/.test(slug) ? slug : `${mmdd}_${slug}`) : slug;
     const created = JSON.parse(runCli('gdocs', ['mutate', 'create', '--title', docTitle, '--folder', folderId, '--json']));
     targetDocId = created.id;
     writeDocPlain(targetDocId, block);
@@ -496,15 +558,71 @@ function cmdSave(cfg, configPath, flags) {
   filtered.unshift({ status, slug: matchedSlug, updated: date, url: docUrl(targetDocId), docId: targetDocId, summary, tags });
 
   const { keep, cold } = applyRollingArchive(cfg, filtered, date);
+  for (const c of cold) {
+    syncDocFolder(cfg, configPath, c.docId, c.slug, c.updated, 'ARCHIVED', false);
+  }
   const archivedCount = archiveEntries(cfg, configPath, cold);
   writeDocPlain(cfg.latestIndexId, renderHotIndex(keep, fresh.passthrough, cfg));
 
-  console.log(JSON.stringify({
+  const receipt = {
     action,
     slug: matchedSlug,
     docId: targetDocId,
     url: docUrl(targetDocId),
     hotCount: keep.length,
+    archivedCount,
+  };
+  if (folderSync) receipt.folderSync = folderSync;
+  console.log(JSON.stringify(receipt));
+}
+
+function cmdClose(cfg, configPath, target, flags) {
+  if (!target) throw new Error('Usage: mem.mjs close <slug_or_docId> [--summary "..."] [--date YYYY-MM-DD] [--archive]');
+  const fresh = parseIndex(readDocText(cfg.latestIndexId));
+  const explicitId = extractDocId(target);
+  const want = normSlug(target);
+  const entry = explicitId
+    ? fresh.entries.find((e) => e.docId === explicitId)
+    : fresh.entries.find((e) => normSlug(e.slug) === want || normSlug(e.slug).includes(want));
+  if (!entry) throw new Error(`No active memory found in LATEST_INDEX matching "${target}"`);
+
+  const effectiveDate = flags.date || entry.updated;
+  const nextStatus = flags.archive ? 'ARCHIVED' : 'DONE';
+  const folderSync = syncDocFolder(cfg, configPath, entry.docId, entry.slug, effectiveDate, nextStatus, false);
+  const updatedEntry = {
+    ...entry,
+    status: nextStatus,
+    updated: effectiveDate,
+    summary: flags.summary ? flags.summary.trim() : entry.summary,
+  };
+
+  const others = fresh.entries.filter((e) => e.docId !== entry.docId);
+  let hotCount = 0;
+  let archivedCount = 0;
+  if (flags.archive) {
+    archivedCount = archiveEntries(cfg, configPath, [updatedEntry]);
+    hotCount = others.length;
+    writeDocPlain(cfg.latestIndexId, renderHotIndex(others, fresh.passthrough, cfg));
+  } else {
+    const { keep, cold } = applyRollingArchive(cfg, [updatedEntry, ...others], todayIso());
+    for (const c of cold) {
+      if (c.docId !== entry.docId) {
+        syncDocFolder(cfg, configPath, c.docId, c.slug, c.updated, 'ARCHIVED', false);
+      }
+    }
+    archivedCount = archiveEntries(cfg, configPath, cold);
+    hotCount = keep.length;
+    writeDocPlain(cfg.latestIndexId, renderHotIndex(keep, fresh.passthrough, cfg));
+  }
+
+  console.log(JSON.stringify({
+    action: 'closed',
+    slug: entry.slug,
+    docId: entry.docId,
+    url: docUrl(entry.docId),
+    status: nextStatus,
+    folderSync,
+    hotCount,
     archivedCount,
   }));
 }
@@ -524,11 +642,16 @@ function cmdGc(cfg, configPath) {
   const refDate = todayIso();
   const fresh = parseIndex(readDocText(cfg.latestIndexId));
   const { keep, cold } = applyRollingArchive(cfg, fresh.entries, refDate);
+  const folderMoves = [];
   if (cold.length > 0) {
+    for (const c of cold) {
+      const moved = syncDocFolder(cfg, configPath, c.docId, c.slug, c.updated, 'ARCHIVED', false);
+      if (moved) folderMoves.push({ slug: c.slug, ...moved });
+    }
     archiveEntries(cfg, configPath, cold);
     writeDocPlain(cfg.latestIndexId, renderHotIndex(keep, fresh.passthrough, cfg));
   }
-  console.log(JSON.stringify({ hotCount: keep.length, archivedCount: cold.length }));
+  console.log(JSON.stringify({ hotCount: keep.length, archivedCount: cold.length, folderMoves }));
 }
 
 function cmdRenderSkill(cfg, flags) {
@@ -569,6 +692,8 @@ Commands:
   search <keyword> [--deep]                      Search HOT + ARCHIVE cold indexes (--deep for Drive full-text)
   save --slug <name> --summary <text> --file <p> Dedup, append plain text, update 1 index line & auto-archive
        [--status ACTIVE|DONE] [--scope project|month] [--tags a,b] [--date YYYY-MM-DD] [--source Antigravity]
+  close <slug_or_docId> [--summary <text>]       Mark DONE/ARCHIVED and move from Projects/ to YYYY.MM/
+        [--date YYYY-MM-DD] [--archive]
   profile --file <profile.txt>                   Update CORE_PROFILE (hard limit: 30 lines)
   gc                                             Archive DONE > 14d or HOT > 25 items into ARCHIVE_YYYYH1/H2
   render-skill [--lang en|zh] [--out file.md]    Fill Gemini App Skill template with your real Drive URLs
@@ -595,6 +720,7 @@ try {
       case 'read': cmdRead(cfg, pos[0]); break;
       case 'search': cmdSearch(cfg, pos[0], Boolean(flags.deep)); break;
       case 'save': cmdSave(cfg, configPath, flags); break;
+      case 'close': cmdClose(cfg, configPath, pos[0], flags); break;
       case 'profile': cmdProfile(cfg, flags); break;
       case 'gc': cmdGc(cfg, configPath); break;
       case 'render-skill': cmdRenderSkill(cfg, flags); break;

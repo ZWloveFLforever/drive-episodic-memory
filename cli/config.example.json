@@ -12,5 +12,6 @@
   },
   "maxHotItems": 25,
   "doneArchiveDays": 14,
+  "staleActiveDays": 30,
   "maxProfileLines": 30
 }

@@ -74,7 +74,13 @@ When a long-running project doc exceeds **~5 appends or ~2,500 words**, prepend 
 
 ---
 
-## 5. Concurrency & Deduplication Guarantees
+## 5. Lifecycle & Physical Folder Sync
+
+1. **Auto-`DONE` on completion cues**: When a conversation clearly wraps up a finite task (e.g., assignment submitted, event finished, abandoned), clients mark the entry `[DONE]` right away instead of leaving it `[ACTIVE]`. Deadline-bound active tasks may carry `DDL:YYYY-MM-DD` in the summary field.
+2. **Stale & expired-DDL check (zero extra API calls)**: On boot, `mem.mjs boot` inspects `LATEST_INDEX` and flags any `[ACTIVE]` entry idle `>= 30` days (`staleActiveDays`) or past its `DDL:YYYY-MM-DD`. Clients gently ask the user once—**never auto-close without confirmation**.
+3. **Physical folder sync on close / archival**: Running `mem.mjs close <slug>` (or `save --status DONE`, or `gc` archival) automatically moves any `[DONE]`/`[ARCHIVED]` doc out of `Projects/` into its last-updated `YYYY.MM/` folder and prefixes the filename with `MMDD_`. Because Google Drive preserves the Doc ID across moves and renames, **every link in `LATEST_INDEX` and `ARCHIVE_*` stays 100% valid**. Passing `save --scope project --status ACTIVE` moves a revived doc back into `Projects/`.
+
+## 6. Concurrency & Deduplication Guarantees
 
 1. **Deduplication**: Before creating a new document, normalize the candidate slug (strip `.md`/`.txt`, `MMDD_` prefix, spaces, punctuation, lowercase) and check both `LATEST_INDEX` and `ARCHIVE_*`. Any match appends to the existing `DOC_ID`.
 2. **Low-conflict writes**:

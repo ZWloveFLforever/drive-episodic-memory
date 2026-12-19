@@ -30,9 +30,19 @@ node <SKILL_DIR>/scripts/mem.mjs save \
 # --scope: project (multi-day -> Projects/) | month (single-day -> YYYY.MM/MMDD_slug)
 # --status: ACTIVE | DONE
 
-# 5. Update CORE_PROFILE (hard ceiling <= 30 non-empty lines; replace in place)
+# 5. Close a finished project (marks DONE/ARCHIVED + moves Projects/ doc -> YYYY.MM/MMDD_<slug>)
+node <SKILL_DIR>/scripts/mem.mjs close "<slug_or_docId>" --summary "<final 1-line summary>"
+# add --archive to move straight to ARCHIVE_YYYYH1/H2
+
+# 6. Update CORE_PROFILE (hard ceiling <= 30 non-empty lines; replace in place)
 node <SKILL_DIR>/scripts/mem.mjs profile --file "<profile.txt>"
 ```
+
+## Lifecycle Rules (Auto-Close Signals + Physical Folder Sync)
+
+- **Auto-`DONE` on completion cues**: When a conversation clearly concludes a finite task (e.g., assignment submitted, event finished, abandoned), pass `--status DONE` to `save` (or run `close`) automatically—do not leave it `[ACTIVE]`. For deadline-bound tasks, include `DDL:YYYY-MM-DD` in `--summary`.
+- **Stale / expired-DDL nudge**: `boot` flags any `[ACTIVE]` entry idle `>= 30` days or past its `DDL:YYYY-MM-DD` under `=== STALE_CHECK ===`. Ask the user in one casual sentence whether those are finished—**never auto-close without confirmation**.
+- **Physical folder sync**: On `close`, `save --status DONE`, or `gc` archival, `mem.mjs` automatically moves the doc out of `Projects/` into its last-updated `YYYY.MM/` folder and prefixes `MMDD_` (Google Drive keeps the exact Doc ID, so URLs never break). Passing `save --scope project --status ACTIVE` revives a doc back into `Projects/`.
 
 ## Content Protocol (English Skeleton + User-Language Flesh)
 

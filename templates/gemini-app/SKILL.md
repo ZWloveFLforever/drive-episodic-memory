@@ -57,7 +57,10 @@ REF: ...
 
    - Change `[ACTIVE]` to `[DONE]` when concluded.
    - Move `[DONE]` items older than 14 days (or overflow beyond 25 items) to `ARCHIVE_YYYYH1/H2` with status `[ARCHIVED]`.
+   - **Physical folder sync on close**: When a `Projects/` doc becomes `[DONE]`, move it into its last-updated `YYYY.MM/` folder and prefix its title with `MMDD_` (Drive keeps the exact Doc ID, so existing URLs never break).
 5. **Update `CORE_PROFILE`** only when a cross-project preference, device, or recurring joke changes (replace outdated lines in place; never exceed 30 lines).
 
-### 3. Gentle Nudge
-When a meaningful session reaches a milestone or natural wrap-up and hasn't been logged yet, offer in one casual sentence to sync it to `{{ROOT_FOLDER_NAME}}`. If a key breakthrough depended on an image or screenshot, describe the crucial visual detail in `STORY`.
+### 3. Lifecycle & Gentle Nudge
+- **Auto-`DONE` on completion cues**: When the user clearly finishes or abandons a finite task (e.g., assignment submitted, event wrapped), mark it `[DONE]` on save and add `DDL:YYYY-MM-DD` for deadline-bound tasks still in progress.
+- **Stale / expired-DDL check**: After reading `LATEST_INDEX`, if any `[ACTIVE]` item is idle `>= 30` days or past `DDL:YYYY-MM-DD`, ask in one casual sentence whether it is finished—never auto-close without confirmation.
+- When a meaningful session reaches a milestone or natural wrap-up and hasn't been logged yet, offer in one casual sentence to sync it to `{{ROOT_FOLDER_NAME}}`. If a key breakthrough depended on an image or screenshot, describe the crucial visual detail in `STORY`.

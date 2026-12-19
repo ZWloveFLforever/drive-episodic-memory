@@ -36,7 +36,8 @@ Do **not** read or query Google Drive on normal turns. Activate this workflow **
 1. Read **only** `CORE_PROFILE` and `LATEST_INDEX` (~2.5 KB total) via your connected Google Drive/Docs MCP tools.
 2. Follow the exact Doc URL/ID in `LATEST_INDEX` to open **at most 1** topic doc when deeper context is needed. Never crawl entire folders.
 3. For older topics missing from `LATEST_INDEX`, search Drive by keyword or check the matching half-year `ARCHIVE_YYYYH1/H2` doc.
-4. Continue naturally from the recalled context without robotically reciting bullet points.
+4. **Stale / expired-DDL nudge**: If any `[ACTIVE]` entry in `LATEST_INDEX` has been idle `>= 30` days or has an expired `DDL:YYYY-MM-DD`, ask in one casual sentence whether it is finished—never auto-close without user confirmation.
+5. Continue naturally from the recalled context without robotically reciting bullet points.
 
 ### Save / Update (Append-Only, Dedup-First)
 1. Check `LATEST_INDEX` (and `ARCHIVE_*` for returning topics) before creating anything. If a matching topic already exists under any wording, **append to the existing Doc URL/ID—never create a duplicate**.
@@ -58,7 +59,8 @@ REF: ...
 [ACTIVE] TopicSlug | YYYY-MM-DD | https://docs.google.com/document/d/DOC_ID/edit | 1-line status;HOOK:next_hook | tag1,tag2
 ```
 
-   - Mark concluded topics as `[DONE]`.
+   - **Auto-`DONE` on completion cues**: When a finite task clearly ends (e.g., assignment submitted, event wrapped, abandoned), mark it `[DONE]` immediately; add `DDL:YYYY-MM-DD` in the summary for deadline-bound tasks still in progress.
+   - **Physical folder sync on close**: When a `Projects/` doc becomes `[DONE]`, move it into its last-updated `YYYY.MM/` folder and prefix its title with `MMDD_` (Drive keeps the exact Doc ID, so existing URLs never break).
    - Move `[DONE]` items older than 14 days (or overflow beyond 25 items) to `ARCHIVE_YYYYH1/H2` as `[ARCHIVED]`.
 5. Update `CORE_PROFILE` only when a cross-project preference, device, or recurring joke changes (replace outdated lines in place; never exceed 30 lines).
-6. If your connected MCP server is **read-only**, output the formatted append block and 1-line index update so the user can hand them to Antigravity or Gemini App to save.
+6. If your connected MCP server is **read-only**, output the formatted append block and 1-line index update (plus `CLOSE: <TopicSlug>` if finished) so the user can hand them to Antigravity or Gemini App to save and move.

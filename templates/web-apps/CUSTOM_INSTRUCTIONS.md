@@ -30,7 +30,8 @@ PREF: +new preference | ~old preference->new preference
 HOOK: unresolved question or callback joke
 REF: 1-3 ultra-short lines (approach, paths, gotchas)
 
-INDEX_LINE: [ACTIVE|DONE] TopicSlug | YYYY-MM-DD | <existing_or_NEW_URL> | 1-line status;HOOK:next_hook | tag1,tag2
+INDEX_LINE: [ACTIVE|DONE] TopicSlug | YYYY-MM-DD | <existing_or_NEW_URL> | 1-line status;DDL:YYYY-MM-DD(optional);HOOK:next_hook | tag1,tag2
+CLOSE: <TopicSlug>  (include ONLY when the project is finished so Antigravity/Gemini App moves it from Projects/ to YYYY.MM/)
 ```
 
 ---
@@ -60,5 +61,6 @@ PREF: +新增偏好 | ~旧偏好->新偏好
 HOOK: 未完悬念或老梗暗号
 REF: 1～3 行极简路标（大概做法、路径、坑点）
 
-INDEX_LINE: [ACTIVE|DONE] 主题短名 | YYYY-MM-DD | <原链接或待建> | 一句话状态;HOOK:未完悬念 | 标签1,标签2
+INDEX_LINE: [ACTIVE|DONE] 主题短名 | YYYY-MM-DD | <原链接或待建> | 一句话状态;DDL:YYYY-MM-DD(可选);HOOK:未完悬念 | 标签1,标签2
+CLOSE: <主题短名>  (仅在项目明确结案时附上，方便 Antigravity/Gemini App 将其从 Projects/ 移回 YYYY.MM/)
 ```

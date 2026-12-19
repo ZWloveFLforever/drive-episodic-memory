@@ -30,9 +30,19 @@ node "<SKILL_DIR>\scripts\mem.mjs" save `
 # --scope: project (跨天大项目 -> Projects/) | month (单日事件 -> YYYY.MM/MMDD_短名)
 # --status: ACTIVE | DONE
 
-# 5. 更新核心默契卡 CORE_PROFILE（硬上限 30 行，原地替换）
+# 5. 一键结案（标记 DONE/ARCHIVED + 自动把 Projects/ 文档搬回 YYYY.MM/MMDD_短名）
+node "<SKILL_DIR>\scripts\mem.mjs" close "<短名或文档ID>" --summary "<结案一句话摘要>"
+# 加 --archive 可直接滚入 ARCHIVE_YYYYH1/H2
+
+# 6. 更新核心默契卡 CORE_PROFILE（硬上限 30 行，原地替换）
 node "<SKILL_DIR>\scripts\mem.mjs" profile --file "<profile.txt>"
 ```
+
+## 生命周期规则（防忘结案 + 物理文件夹自动搬家）
+
+- **明确收尾自动标 `[DONE]`**：对话里出现“已提交 / 作业交完 / 结束 / 放弃”等明确结案信号时，`save` 直接传 `--status DONE`（或直接调 `close`）；有明确截止日的短期任务在 `--summary` 里顺手带上 `DDL:YYYY-MM-DD`。
+- **超期轻提醒（绝不擅自结案）**：`boot` 会在末尾用 `=== STALE_CHECK ===` 提示超过 30 天未更新或 `DDL:YYYY-MM-DD` 已过期的 `[ACTIVE]` 项目。顺口问用户一句是否结束，确认后再结案。
+- **物理文件夹同步**：调用 `close`、`save --status DONE` 或 `gc` 冷归档时，`mem.mjs` 会自动把文档从 `Projects/` 移回其最后更新月份的 `YYYY.MM/` 文件夹并补上 `MMDD_` 前缀（Drive 文档 ID 不变，链接永不断链）。用 `save --scope project --status ACTIVE` 可随时把旧项目挪回 `Projects/`。
 
 ## 写入铁律（英文骨架 + 用户母语血肉）
 

@@ -50,6 +50,7 @@ flowchart LR
 | **4. 排版给人类看白烧 token 且难改** | 外壳保留原生 **Google Docs**（确保 Gemini App 的 Workspace Connector 搜读最稳），但内容**彻底零排版纯文本**——无表格、无粗体、无 `#` 标题装饰、无废话过渡句。 |
 | **5. AI 死记老黄历（偏好改了还按旧的聊）** | 强制写入偏好覆写语法（`PREF: +新偏好 \| ~旧偏好->新偏好`），跨项目偏好在 `CORE_PROFILE` 原地替换。 |
 | **6. 开源多语言与中英串味** | **英文极简骨架 + 用户母语血肉**：固定极短英文标签（`[ACTIVE]`、`WHY`、`STORY`、`PREF`、`HOOK`、`REF`），正文与回复永远原汁原味跟随用户当前聊天语言，零翻译腔、全球通用。 |
+| **7. 做完的短期项目永远赖在 `Projects/` 里** | **自动生命周期闭环**：`mem.mjs boot` 本地检测超 30 天未更新或 `DDL:YYYY-MM-DD` 过期的 `[ACTIVE]` 项轻声提醒；`mem.mjs close`（及 `save --status DONE` / `gc`）自动改状态并**物理搬家**回 `YYYY.MM/MMDD_短名`（文档 ID 不变，链接不断）。 |
 
 ---
 
@@ -158,11 +159,12 @@ node cli/mem.mjs save \
   --slug "我的项目" \
   --status ACTIVE \
   --scope project \
-  --summary "完成v1;HOOK:下一步待测" \
+  --summary "完成v1;DDL:2026-12-30;HOOK:下一步待测" \
   --tags "标签1,标签2" \
   --file entry.txt                          # 1 轮完成查重+末尾追加+更新索引+自动冷归档
+node cli/mem.mjs close "我的项目"            # 一键结案并把 Projects/ 文档搬回 YYYY.MM/MMDD_我的项目
 node cli/mem.mjs profile --file profile.txt # 原地更新 CORE_PROFILE（自动校验 <= 30 行）
-node cli/mem.mjs gc                         # 手动执行冷归档整理（DONE 超 14 天 / 热表超 25 条）
+node cli/mem.mjs gc                         # 手动执行冷归档整理（DONE 超 14 天 / 热表超 25 条）+ 同步目录
 ```
 
 ---

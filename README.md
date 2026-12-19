@@ -50,6 +50,7 @@ flowchart LR
 | **4. Human typography wastes tokens & breaks edits** | Uses native **Google Docs** as the container (100% reliable in Gemini App Workspace Connector), but contents are **strictly zero-formatting plain text**—no tables, no bolding, no `#` headings, no filler prose. |
 | **5. Stale preferences ("AI remembers what I used to like")** | Explicit preference-invalidation syntax (`PREF: +new \| ~old->new`) plus in-place replacement in `CORE_PROFILE`. |
 | **6. Multi-language / translation drift** | **English skeleton + User-language flesh**: fixed short English tags (`[ACTIVE]`, `WHY`, `STORY`, `PREF`, `HOOK`, `REF`) while all content & replies stay verbatim in whatever language you chat in (English, Chinese, Japanese, etc.). |
+| **7. Finished projects stuck in `Projects/` forever** | **Lifecycle loop**: `mem.mjs boot` flags `[ACTIVE]` entries idle `>= 30` days or past `DDL:YYYY-MM-DD` (0 extra API calls); `mem.mjs close` (and `save --status DONE` / `gc`) flips status and **physically moves** the doc from `Projects/` to `YYYY.MM/MMDD_<slug>` without changing its Doc ID. |
 
 ---
 
@@ -159,11 +160,12 @@ node cli/mem.mjs save \
   --slug "MyProject" \
   --status ACTIVE \
   --scope project \
-  --summary "Built v1;HOOK:test on mobile" \
+  --summary "Built v1;DDL:2026-12-30;HOOK:test on mobile" \
   --tags "demo,v1" \
   --file entry.txt                          # Dedup + append + 1-line index update + auto-archive
+node cli/mem.mjs close "MyProject"          # Mark DONE & move Projects/ doc -> YYYY.MM/MMDD_MyProject
 node cli/mem.mjs profile --file profile.txt # Update CORE_PROFILE (enforces <= 30 lines)
-node cli/mem.mjs gc                         # Manually archive DONE > 14d / overflow > 25
+node cli/mem.mjs gc                         # Archive DONE > 14d / overflow > 25 & sync folders
 ```
 
 ---
