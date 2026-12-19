@@ -1,0 +1,13 @@
+=== 2026-12-18 | Gemini ===
+WHY: Practiced acoustic guitar for 30 minutes after work and kept buzzing the F-barre chord during fast transitions.
+STORY: User joked "my index finger is filing a formal complaint." Tried slowing the song down with a metronome at 60 BPM, then bumping to 70 BPM. Realized the thumb angle was creeping too high up the neck—dropping it to the center immediately cleaned up the B and G strings.
+PREF: +prefers slow metronome loops over brute-force speed drills | ~stop recommending heavy callous-building marathons->cap daily drills at 20 focused minutes
+HOOK: Check next session whether the F-barre chord rings cleanly at 70 BPM for 4 bars in a row.
+REF: Focus songs: 2-chord folk loops / Tip: thumb behind 2nd fret, roll index slightly onto its bony side.
+
+=== 2026-12-19 | Antigravity ===
+WHY: 用户想把昨天手机上聊的吉他练习节奏顺手做成极简网页节拍器，方便开练前直接打开。
+STORY: 一开始 AI 顺手加了花哨的渐变波纹和登录弹窗，被用户一句“别给待办清单加数据库啊，我要点开就能敲拍子”拉回正轨。改成纯黑背景+高对比节拍点+60/70/80 BPM 快捷键，10 分钟跑通，用户听完笑称“咖啡十一点才开始发力”。
+PREF: +偏好纯黑极简、零登录零广告的即开即用小工具 | ~嫌弃霓虹渐变花活->只留清晰留白和强层级
+HOOK: 下次试练时反馈 70 BPM 的木鱼音色会不会抢吉他泛音；按需加个 4 分钟自动停的小倒计时。
+REF: 单文件 metronome.html（Web Audio API 合成木鱼/滴答声）/ 避坑: 首次点击按钮后再 resume AudioContext，否则浏览器会静音。

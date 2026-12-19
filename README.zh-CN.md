@@ -174,6 +174,7 @@ node cli/mem.mjs gc                         # 手动执行冷归档整理（DONE
 ## 完整文档
 
 - 协议规范全文：[简体中文 (`protocol/SPEC.zh-CN.md`)](./protocol/SPEC.zh-CN.md) | [English (`protocol/SPEC.md`)](./protocol/SPEC.md)
+- 虚构示范样例：[`examples/`](./examples/)（含示例 `CORE_PROFILE`、`LATEST_INDEX` 与中英双语纯文本追加日志）
 - 已实测模板：[`templates/antigravity/`](./templates/antigravity/) · [`templates/gemini-app/`](./templates/gemini-app/) · 三层空白模板位于 [`templates/`](./templates/)
 - 社区适配模板（待实测反馈）：[`claude-code/CLAUDE.md`](./templates/claude-code/CLAUDE.md) · [`codex/AGENTS.md`](./templates/codex/AGENTS.md) · [`cursor/shared-memory.mdc`](./templates/cursor/shared-memory.mdc) · [`web-apps/CUSTOM_INSTRUCTIONS.md`](./templates/web-apps/CUSTOM_INSTRUCTIONS.md)
 

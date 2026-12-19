@@ -175,6 +175,7 @@ node cli/mem.mjs gc                         # Manually archive DONE > 14d / over
 ## Documentation
 
 - Full Protocol Specification: [English (`protocol/SPEC.md`)](./protocol/SPEC.md) | [简体中文 (`protocol/SPEC.zh-CN.md`)](./protocol/SPEC.zh-CN.md)
+- Fictional Example Bank: [`examples/`](./examples/) (sample `CORE_PROFILE`, `LATEST_INDEX`, and multilingual append-only log)
 - Verified Templates: [`templates/antigravity/`](./templates/antigravity/) · [`templates/gemini-app/`](./templates/gemini-app/) · starter docs in [`templates/`](./templates/)
 - Community Adapters (untested by author): [`claude-code/CLAUDE.md`](./templates/claude-code/CLAUDE.md) · [`codex/AGENTS.md`](./templates/codex/AGENTS.md) · [`cursor/shared-memory.mdc`](./templates/cursor/shared-memory.mdc) · [`web-apps/CUSTOM_INSTRUCTIONS.md`](./templates/web-apps/CUSTOM_INSTRUCTIONS.md)
 

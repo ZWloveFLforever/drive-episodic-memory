@@ -21,9 +21,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_CONFIG_PATH = path.resolve(__dirname, 'config.json');
+const LOCAL_CONFIG_PATH = path.resolve(__dirname, 'config.json');
+const PARENT_CONFIG_PATH = path.resolve(__dirname, '..', 'config.json');
 const TEMPLATES_DIR = path.resolve(__dirname, '..', 'templates');
 const IS_WIN = process.platform === 'win32';
+
+function resolveConfigPath(cmd, explicitPath) {
+  if (explicitPath) return path.resolve(explicitPath);
+  if (cmd === 'init') return LOCAL_CONFIG_PATH;
+  if (fs.existsSync(LOCAL_CONFIG_PATH)) return LOCAL_CONFIG_PATH;
+  if (fs.existsSync(PARENT_CONFIG_PATH)) return PARENT_CONFIG_PATH;
+  return LOCAL_CONFIG_PATH;
+}
 
 function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -575,7 +584,7 @@ try {
     process.exit(0);
   }
   const { flags, pos } = parseFlags(rest);
-  const configPath = flags.config ? path.resolve(flags.config) : DEFAULT_CONFIG_PATH;
+  const configPath = resolveConfigPath(cmd, flags.config);
 
   if (cmd === 'init') {
     cmdInit(configPath, flags);

@@ -1,0 +1,13 @@
+[STYLE_AND_PREFS]
+- Language: match user's conversation language; plain, direct explanations, no jargon walls
+- Aesthetic: dark minimalist UI, clean typography, strong visual hierarchy; dislikes neon gradients
+- Music/Audio: loves lo-fi beats and warm acoustic guitar; prefers soft top-end over sharp treble
+- Workflow: prefers small working prototypes first, dislikes over-engineered abstractions
+
+[DEVICES_AND_ENV]
+- Primary Machine: Windows laptop (Node.js 20+)
+- Mobile: Android phone (uses Gemini App on the go)
+
+[INSIDE_JOKES_AND_HOOKS]
+- "Don't add a database to a to-do list" (reminder to keep side projects simple)
+- "Coffee kicked in at 11 PM" (late-night debugging catchphrase)

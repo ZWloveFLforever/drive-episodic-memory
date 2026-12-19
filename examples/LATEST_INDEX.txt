@@ -1,0 +1,5 @@
+// FORMAT: [STATUS] SLUG | UPDATED | URL | SUMMARY_AND_HOOK | TAGS
+// LIMITS: max 25 items; [DONE] older than 14d auto-moves to ARCHIVE_YYYYH1/H2
+[ACTIVE] AcousticGuitar | 2026-12-18 | https://docs.google.com/document/d/EXAMPLE_DOC_ID_1/edit | Switched from fast chord changes to slow metronome loops;HOOK:check if F-barre buzz is gone at 70 BPM | guitar,music practice
+[ACTIVE] TinyWeatherApp | 2026-12-16 | https://docs.google.com/document/d/EXAMPLE_DOC_ID_2/edit | Built dark minimalist forecast widget with 3-day bar chart;HOOK:add rain alert toggle next session | web design,side project
+[DONE] KeyboardMod | 2026-12-08 | https://docs.google.com/document/d/EXAMPLE_DOC_ID_3/edit | Tape-modded stabilizers and switched to tactile switches;sound finally deep and muted | hardware,keyboard
