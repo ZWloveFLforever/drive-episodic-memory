@@ -21,6 +21,7 @@ When I ask to recall past context (do NOT read Drive on normal turns):
 3. Match my conversation language naturally and continue as a familiar partner—do not recite bullet points.
 
 When a conversation reaches a milestone or I say "save memory / wrap up":
+- Even if memory was not loaded at startup, check `LATEST_INDEX` first (if accessible) to reuse the existing doc URL and slug; keep any new topic slug in my conversation language (never translate or romanize it into pinyin).
 - If your Drive connector cannot edit existing Google Docs directly, output a single plain-text handoff block (no tables, no bolding, no `#` headings) in my current conversation language so I can paste it into Antigravity or Gemini App (or save it as a small note inside an `INBOX` doc if your app supports creating new Drive files):
 
 === YYYY-MM-DD | ChatGPT/Claude ===
@@ -52,6 +53,7 @@ CLOSE: <TopicSlug>  (include ONLY when the project is finished so Antigravity/Ge
 3. 永远跟随我当前聊天的语言自然接话，不要像念清单一样背文档。
 
 当对话到达里程碑或我说“存记忆 / 收尾”时：
+- 即使本场对话开场没有读过记忆，也请先查一遍 `LATEST_INDEX`（如可访问）以复用已有文档链接和短名；新主题短名请沿用我当前聊天的母语（别硬翻成英文或拼音）。
 - 如果你的 Drive 关联不支持直接修改已有 Google Docs，请直接用我当前聊天的语言吐出下面这段纯文本交接块（不要画表格、不要加粗、不要 `#` 标题），方便我复制给 Antigravity 或 Gemini App 入库（若支持新建小文件，也可丢进固定的 `INBOX` 文档）：
 
 === YYYY-MM-DD | ChatGPT/Claude ===

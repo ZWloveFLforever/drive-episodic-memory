@@ -1,4 +1,4 @@
-# Drive Episodic Memory Protocol (v2.0 Specification)
+# Drive Episodic Memory Protocol (v2.2 Specification)
 
 ## 1. Design Philosophy
 
@@ -80,10 +80,17 @@ When a long-running project doc exceeds **~5 appends or ~2,500 words**, prepend 
 2. **Stale & expired-DDL check (zero extra API calls)**: On boot, `mem.mjs boot` inspects `LATEST_INDEX` and flags any `[ACTIVE]` entry idle `>= 30` days (`staleActiveDays`) or past its `DDL:YYYY-MM-DD`. Clients gently ask the user once—**never auto-close without confirmation**.
 3. **Physical folder sync on close / archival**: Running `mem.mjs close <slug>` (or `save --status DONE`, or `gc` archival) automatically moves any `[DONE]`/`[ARCHIVED]` doc out of `Projects/` into its last-updated `YYYY.MM/` folder and prefixes the filename with `MMDD_`. Because Google Drive preserves the Doc ID across moves and renames, **every link in `LATEST_INDEX` and `ARCHIVE_*` stays 100% valid**. Passing `save --scope project --status ACTIVE` moves a revived doc back into `Projects/`.
 
-## 6. Concurrency & Deduplication Guarantees
+## 6. Concurrency, Deduplication & Resilience Guarantees
 
-1. **Deduplication**: Before creating a new document, normalize the candidate slug (strip `.md`/`.txt`, `MMDD_` prefix, spaces, punctuation, lowercase) and check both `LATEST_INDEX` and `ARCHIVE_*`. Any match appends to the existing `DOC_ID`.
-2. **Low-conflict writes**:
+1. **Two-stage deduplication + native-language slugs**:
+   - **Pre-save check**: Clients check `LATEST_INDEX` (and `ARCHIVE_*` for returning topics) before saving—even in fresh sessions where memory was not loaded at startup—and name new slugs in the user's conversation language (never invent translated or romanized/pinyin slugs).
+   - **Exact match**: Before creating a new document, `mem.mjs save` normalizes the candidate slug (strip `.md`/`.txt`, `MMDD_` prefix, spaces, punctuation, lowercase) and checks both `LATEST_INDEX` and `ARCHIVE_*`. Any match appends to the existing `DOC_ID`.
+   - **Fuzzy conflict guard**: If no exact match is found and `--force-new` is omitted, `mem.mjs save` checks for slug containment, `>= 2` shared tags, a substantial request tag inside an existing slug within a 2-day window, or an existing substantial tag inside the requested slug. On any hit it refuses to create a duplicate doc, emits structured `POSSIBLE_DUPLICATE` JSON candidates, and exits with code `2` so the caller can re-run with `--doc-id <id>` (append) or `--force-new` (confirmed new topic).
+2. **Safe recovery commands (Trash-only)**:
+   - `mem.mjs merge <duplicate> --into <target>` appends the duplicate's body into the target doc, moves the duplicate to Drive Trash (never permanently deleted), unions tags, and cleans both `LATEST_INDEX` and `ARCHIVE_*`.
+   - `mem.mjs drop <slug_or_docId>` moves a mistakenly created doc to Drive Trash (blocking protected system docs/folders) and removes its index line.
+3. **Transient error retries**: `mem.mjs` retries Google Drive/Docs CLI calls with exponential backoff on rate limits (`429`/`quota`) and transient backend/network errors (`500`/`502`/`503`/`504`, `Backend error`, `: EOF`, `ECONNRESET`, `ETIMEDOUT`, `socket hang up`).
+4. **Low-conflict writes**:
    - Topic bodies are strictly **append-only**, so concurrent sessions from two clients add separate timestamped blocks without erasing each other.
    - Index updates re-read `LATEST_INDEX` fresh, mutate only the single matching `DOC_ID` line, and preserve any unrecognized lines written by another client.
-3. **Zero-overhead idle rule**: Keep your agent's always-loaded global rule file under ~6 lines (a pure trigger pointing to the on-demand Skill), eliminating background token burn during non-memory chats.
+5. **Zero-overhead idle rule**: Keep your agent's always-loaded global rule file under ~6 lines (a pure trigger pointing to the on-demand Skill), eliminating background token burn during non-memory chats.

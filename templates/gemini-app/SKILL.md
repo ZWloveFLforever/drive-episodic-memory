@@ -1,9 +1,9 @@
 ---
 name: shared-memory-sync
-description: Cross-AI episodic memory assistant (v2.0 · 3-layer capped + zero-formatting plain text) using Google Drive (`{{ROOT_FOLDER_NAME}}`). Triggers whenever the user asks to recall, read, search, save, or sync shared memory across AI tools.
+description: Cross-AI episodic memory assistant (v2.2 · 3-layer capped + zero-formatting plain text + duplicate guard) using Google Drive (`{{ROOT_FOLDER_NAME}}`). Triggers whenever the user asks to recall, read, search, save, or sync shared memory across AI tools.
 ---
 
-# shared-memory-sync (v2.0)
+# shared-memory-sync (v2.2)
 
 Maintain human-centric, cross-AI episodic memory inside the user's Google Drive folder `{{ROOT_FOLDER_NAME}}` (shared with Antigravity or any other AI client). Goal: **minimum tokens, zero human typography overhead, zero duplicate docs, 100% continuity of tone, quotes, preferences, and unresolved hooks**.
 
@@ -36,7 +36,8 @@ Maintain human-centric, cross-AI episodic memory inside the user's Google Drive 
 - Absorb tone and hooks, then continue naturally as a familiar partner—do not robotically recite bullet points.
 
 ### 2. Writing & Updating Memory (Append-Only, Dedup-First)
-1. **Check index before creating**: scan `LATEST_INDEX` (and `ARCHIVE_*` for returning topics). If a matching topic already exists under any wording, **append to the existing doc URL—never create a duplicate**.
+1. **ALWAYS check index before creating (even in a fresh chat)**: Even if memory was not loaded at startup, read `LATEST_INDEX` first (and `ARCHIVE_*` for returning topics) before saving or creating any doc. If a matching topic already exists under any wording, **append to the existing doc URL—never create a duplicate**. Name new topics in the user's conversation language (never invent romanized/pinyin slugs).
+   - *If duplicate docs are ever noticed: append the extra doc's content into the primary doc, move the duplicate to Trash (never permanently delete), and delete the extra line in `LATEST_INDEX`.*
 2. **Append only (never rewrite past history)**: append a 150–300 word plain-text block at the end of the doc (if a long-running doc exceeds ~5 appends, prepend a 6-line `CURRENT_STATE` snapshot):
 
 ```text

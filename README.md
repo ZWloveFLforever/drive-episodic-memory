@@ -44,7 +44,7 @@ flowchart LR
 
 | Problem in Naive Drive Memory Setups | How Drive Episodic Memory v2.0 Fixes It |
 | :--- | :--- |
-| **1. Duplicate "twin" docs** (AI invents slightly different titles across chats) | Every index entry binds the immutable **Google Doc URL/ID**. `mem.mjs save` normalizes slugs and checks both hot & archive indexes before creating anything. |
+| **1. Duplicate "twin" docs** (AI invents slightly different titles or pinyin slugs across chats) | Every index entry binds the immutable **Google Doc URL/ID**. `mem.mjs save` runs exact + fuzzy tag/slug conflict guards (blocks with `POSSIBLE_DUPLICATE` unless `--doc-id` or `--force-new` is passed), backed by one-command `merge` / `drop` cleanup. |
 | **2. Heavy token burn on every save** (6–9 tool round-trips re-sending long chat context + rewriting Google Docs tables) | Idle global rule is shrunk to **6 lines** (~0 idle cost). `mem.mjs save` compresses dedup + append + 1-line index update + auto-archive into **1 command** (saving **70–85%** quota). |
 | **3. Index bloat after 6+ months** | **3-layer hard ceilings**: `CORE_PROFILE` (`<= 30` lines) + `LATEST_INDEX` (`<= 25` items; `[DONE]` > 14 days auto-rolls into half-year `ARCHIVE_YYYYH1/H2`). Default boot stays under **~2.5 KB forever**. |
 | **4. Human typography wastes tokens & breaks edits** | Uses native **Google Docs** as the container (100% reliable in Gemini App Workspace Connector), but contents are **strictly zero-formatting plain text**—no tables, no bolding, no `#` headings, no filler prose. |
@@ -162,8 +162,11 @@ node cli/mem.mjs save \
   --scope project \
   --summary "Built v1;DDL:2026-12-30;HOOK:test on mobile" \
   --tags "demo,v1" \
-  --file entry.txt                          # Dedup + append + 1-line index update + auto-archive
+  --file entry.txt                          # Dedup guard + append + 1-line index update + auto-archive
+  # Optional: --doc-id <id> (append directly) | --force-new (bypass POSSIBLE_DUPLICATE guard)
 node cli/mem.mjs close "MyProject"          # Mark DONE & move Projects/ doc -> YYYY.MM/MMDD_MyProject
+node cli/mem.mjs merge "dup-slug" --into "MyProject" # Append duplicate, trash duplicate, clean index
+node cli/mem.mjs drop "mistaken-slug"       # Move mistaken doc to Drive Trash & remove index line
 node cli/mem.mjs profile --file profile.txt # Update CORE_PROFILE (enforces <= 30 lines)
 node cli/mem.mjs gc                         # Archive DONE > 14d / overflow > 25 & sync folders
 ```
@@ -172,7 +175,7 @@ node cli/mem.mjs gc                         # Archive DONE > 14d / overflow > 25
 
 ## Roadmap
 
-- **v2.1 — Standalone Zero-Antigravity MCP Server (`drive-episodic-memory-mcp`)**: Expose `memory_boot`, `memory_read`, `memory_search`, `memory_save`, and `memory_profile` directly over MCP with built-in Google OAuth so **Claude Code, Codex, Cursor, Windsurf, Cline, and Antigravity** can all read/write the same 3-layer Google Drive bank out of the box—no Antigravity CLI dependency required.
+- **Next — Standalone Zero-Antigravity MCP Server (`drive-episodic-memory-mcp`)**: Expose `memory_boot`, `memory_read`, `memory_search`, `memory_save`, and `memory_profile` directly over MCP with built-in Google OAuth so **Claude Code, Codex, Cursor, Windsurf, Cline, and Antigravity** can all read/write the same 3-layer Google Drive bank out of the box—no Antigravity CLI dependency required.
 
 ## Documentation
 

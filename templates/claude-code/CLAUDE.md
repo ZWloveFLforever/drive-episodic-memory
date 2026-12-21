@@ -40,7 +40,7 @@ Do **not** read or query Google Drive on normal turns. Activate this workflow **
 5. Continue naturally from the recalled context without robotically reciting bullet points.
 
 ### Save / Update (Append-Only, Dedup-First)
-1. Check `LATEST_INDEX` (and `ARCHIVE_*` for returning topics) before creating anything. If a matching topic already exists under any wording, **append to the existing Doc URL/ID—never create a duplicate**.
+1. **Even in a fresh session where memory was not loaded at startup**, ALWAYS check `LATEST_INDEX` (and `ARCHIVE_*` for returning topics) before saving or creating anything. If a matching topic already exists under any wording, **append to the existing Doc URL/ID—never create a duplicate**. Name new topic slugs in the user's conversation language (never invent translated or romanized/pinyin slugs).
 2. Append one 150–300 word plain-text block to the end of the topic doc (never rewrite earlier history; if a long-running doc exceeds ~5 appends, prepend a 6-line `CURRENT_STATE` snapshot):
 
 ```text

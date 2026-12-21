@@ -1,4 +1,4 @@
-# Drive Episodic Memory（跨 AI 共享情景记忆协议 v2.0）
+# Drive Episodic Memory（跨 AI 共享情景记忆协议 v2.2）
 
 [English](./README.md) | **简体中文**
 
@@ -44,7 +44,7 @@ flowchart LR
 
 | 常见 Drive 记忆方案的痛点 | 本项目 v2.0 的根治方案 |
 | :--- | :--- |
-| **1. 容易建出“双胞胎文档”**（换个窗口 AI 自由起名，同一件事存成两篇） | 目录每行**直接绑死完整 Google Docs 链接/ID**；脚本 `save` 自动归一化短名、跨冷热索引强制查重，有旧篇只追加、绝不重复建档。 |
+| **1. 容易建出“双胞胎文档”**（换个窗口 AI 自由起名或编拼音，同一件事存成两篇） | 目录每行**绑死完整 Google Docs 链接/ID**；脚本 `save` 内置精确去重 + 模糊标签/标题防撞车拦截（疑似重复直接拒建报 `POSSIBLE_DUPLICATE`，需传 `--doc-id` 或 `--force-new`），并配 `merge` / `drop` 一键善后。 |
 | **2. 每次写记忆巨费额度**（长对话末尾跑 6～9 轮工具反复重吞上下文 + 改 Google Docs 表格易报错重试） | 全局规则瘦身为 **6 行小开关**（平时聊天几乎 0 负担）；`mem.mjs save` 将查重 + 追加 + 改索引 1 行 + 自动归档压缩成 **1 条命令**，实测省 **70%～85%** 额度。 |
 | **3. 聊半年后目录爆炸，AI 看不过来** | **三层硬封顶**：`CORE_PROFILE`（≤30 行）+ `LATEST_INDEX`（≤25 条，`[DONE]` 超 14 天自动滚入半年分册 `ARCHIVE_YYYYH1/H2`）。用三年开聊也永远只读 **~2.5 KB**。 |
 | **4. 排版给人类看白烧 token 且难改** | 外壳保留原生 **Google Docs**（确保 Gemini App 的 Workspace Connector 搜读最稳），但内容**彻底零排版纯文本**——无表格、无粗体、无 `#` 标题装饰、无废话过渡句。 |
@@ -161,8 +161,11 @@ node cli/mem.mjs save \
   --scope project \
   --summary "完成v1;DDL:2026-12-30;HOOK:下一步待测" \
   --tags "标签1,标签2" \
-  --file entry.txt                          # 1 轮完成查重+末尾追加+更新索引+自动冷归档
+  --file entry.txt                          # 防重名护栏+末尾追加+更新索引+自动冷归档
+  # 可选：--doc-id <id>（直连旧文档追加）| --force-new（确认全新主题时放行）
 node cli/mem.mjs close "我的项目"            # 一键结案并把 Projects/ 文档搬回 YYYY.MM/MMDD_我的项目
+node cli/mem.mjs merge "重复短名" --into "我的项目" # 合并重复文档、移入回收站并清理索引
+node cli/mem.mjs drop "误建短名"             # 误建文档移入回收站（不永久删除）并删索引行
 node cli/mem.mjs profile --file profile.txt # 原地更新 CORE_PROFILE（自动校验 <= 30 行）
 node cli/mem.mjs gc                         # 手动执行冷归档整理（DONE 超 14 天 / 热表超 25 条）+ 同步目录
 ```
@@ -171,7 +174,7 @@ node cli/mem.mjs gc                         # 手动执行冷归档整理（DONE
 
 ## 路线图
 
-- **v2.1 — 独立轻量 MCP Server（`drive-episodic-memory-mcp`）**：摆脱对 Antigravity 插件 CLI 的依赖，自带 Google 账号授权，直接向 **Claude Code、Codex、Cursor、Windsurf、Cline、Antigravity** 暴露 `memory_boot`、`memory_read`、`memory_search`、`memory_save`、`memory_profile` 五个标准 MCP 工具，实现全 Harness 开箱直连读写。
+- **下一步 — 独立轻量 MCP Server（`drive-episodic-memory-mcp`）**：摆脱对 Antigravity 插件 CLI 的依赖，自带 Google 账号授权，直接向 **Claude Code、Codex、Cursor、Windsurf、Cline、Antigravity** 暴露 `memory_boot`、`memory_read`、`memory_search`、`memory_save`、`memory_profile` 五个标准 MCP 工具，实现全 Harness 开箱直连读写。
 
 ## 完整文档
 
